@@ -1,0 +1,9 @@
+.env
+*.csv
+!examples/*.csv
+__pycache__/
+*.egg-info/
+.cache/
+*.db
+._*
+.DS_Store
