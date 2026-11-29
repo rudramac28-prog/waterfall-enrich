@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "waterfall-enrich"
 version = "0.1.0"
-description = "Find work emails cheapest-first: try providers in price order and stop at the first verified hit."
+description = "Cheapest-first contact enrichment (work emails now, mobile numbers next): providers in price order, stop at the first verified hit."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"

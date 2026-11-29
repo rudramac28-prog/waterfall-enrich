@@ -1,8 +1,8 @@
 # waterfall-enrich
 
-Find work emails **cheapest first**. Give it a CSV of people; it tries your email providers in price order, **stops at the first verified email** for each person, never spends past your **budget**, and **caches** every answer so a re-run costs nothing.
+Cheapest-first **contact enrichment**. Give it a CSV of people; it tries your data providers in price order, **stops at the first verified result** for each person, never spends past your **budget**, and **caches** every answer so a re-run costs nothing. It finds **work emails** today; **mobile numbers** use the same waterfall and are next on the roadmap.
 
-Most enrichment tools call every provider for every person and bill you for the same email several times. A waterfall that stops at the first verified hit is usually far cheaper.
+Most enrichment tools call every provider for every person and bill you for the same email or phone number several times. A waterfall that stops at the first verified hit is usually far cheaper.
 
 ```
 first_name,last_name,domain          ->   ...,email,status,source,cost_usd
@@ -70,6 +70,7 @@ python tests/test_core.py      # or: python -m pytest
 
 ## Roadmap
 
+- **Mobile numbers**: phone providers in the same cheapest-first waterfall, with line-type checks (mobile vs landline)
 - More providers (Prospeo, Findymail, Apollo) and a standalone email verifier step
 - Benchmark on a public sample (hit rate and cost per verified email)
 - MCP server and n8n community node, so agents and workflows can call it
