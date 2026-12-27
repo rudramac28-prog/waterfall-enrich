@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>waterfall-enrich, demo run</title>
+<meta name="description" content="See how a cheapest-first email waterfall spends a fixed budget, on made-up data.">
+<style>
+/* Hallmark · v2.0.0 · genre: modern-minimal · theme: custom · shape: app screen · signature: stepped bars falling from source to source above the table */
+:root {
+  --slate: #111827;
+  --slate-soft: #2b3646;
+  --on-slate: #f3f5f8;
+  --on-slate-quiet: #b3bdcb;
+  --amber: #f59e0b;
+  --page: #fdfefe;
+  --band: #f4f6f8;
+  --ink: #16202e;
+  --quiet: #566274;
+  --rule: #d8dee6;
+  --bar: #c6cfda;
+  --hit: #b45309;
+  --good: #0a8a1c;
+  --good-wash: #e8f6ea;
+  --unsure: #9a6700;
+  --bad: #c22f30;
+  --face: Aptos, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --small: 0.875rem;
+  --body: 1rem;
+  --figure: 1.5rem;
+  --title: clamp(1.6rem, 1.2rem + 1.6vw, 2.25rem);
+}
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body { margin: 0; background: var(--page); color: var(--ink); font: var(--body)/1.45 var(--face); }
+h1, p, dl, dd { margin: 0; overflow-wrap: break-word; min-width: 0; }
+a { color: inherit; text-underline-offset: 0.2em; }
+.inner { max-width: 78rem; margin: 0 auto; padding: 0 1.5rem; }
+header { background: var(--slate); color: var(--on-slate); padding: 2rem 0 1.75rem; }
+h1 { font-size: var(--title); line-height: 1.15; font-weight: 600; text-wrap: balance; }
+header p { margin-top: 0.6rem; max-width: 46rem; color: var(--on-slate-quiet); }
+fieldset { margin: 1.5rem 0 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 0.5rem; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.choices label { position: relative; cursor: pointer; }
+.choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.choices span { display: block; padding: 0.55rem 1.1rem; border: 1px solid var(--on-slate-quiet); border-radius: 4px; }
+.choices label:hover span { background: var(--slate-soft); }
+.choices label:active span { transform: translateY(1px); }
+.choices input:checked + span { background: var(--amber); border-color: var(--amber); color: var(--slate); font-weight: 600; }
+.choices input:focus-visible + span { outline: 2px solid var(--on-slate); outline-offset: 3px; }
+dl { display: flex; flex-wrap: wrap; gap: 1rem 3rem; padding: 1.5rem 0; }
+dt { color: var(--quiet); font-size: var(--small); }
+dd { font-size: var(--figure); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wide { overflow-x: auto; }
+.wide:focus-visible, a:focus-visible { outline: 2px solid var(--hit); outline-offset: 2px; }
+table { width: 100%; min-width: 62rem; border-collapse: collapse; }
+th, td { text-align: left; font-weight: 400; padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--rule); }
+thead th { vertical-align: bottom; background: var(--band); font-weight: 600; border-bottom-color: var(--bar); padding-bottom: 0.8rem; }
+th span { display: block; color: var(--quiet); font-size: var(--small); font-weight: 400; }
+/* The bar's height is how many people were asked. The filled part is how many were verified. */
+.fall { height: 5.5rem; display: flex; align-items: flex-end; margin: 0.4rem 0 0.7rem; }
+.fall i { display: flex; align-items: flex-end; width: 100%; height: max(2px, calc(var(--asked) * 100%)); background: linear-gradient(to top, var(--hit) calc(var(--share) * 100%), var(--bar) 0); }
+.cell { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.cell svg { width: 1rem; height: 1rem; fill: none; stroke: var(--quiet); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+td[data-is="verified"] { background: var(--good-wash); font-weight: 600; }
+td[data-is="verified"] svg { stroke: var(--good); }
+td[data-is="risky"] svg { stroke: var(--unsure); }
+td[data-is="wrong"] svg { stroke: var(--bad); }
+td[data-is="nothing"], td[data-is="budget"], td[data-is="opted_out"], .ending { color: var(--quiet); }
+.email { white-space: nowrap; }
+.cost { text-align: right; font-variant-numeric: tabular-nums; }
+footer.inner { padding-block: 1.5rem 3rem; color: var(--quiet); font-size: var(--small); }
+footer p { max-width: 52rem; }
+footer p + p { margin-top: 0.6rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); }
+{{hide}} { display: none; }
+@media (max-width: 40rem) { .inner { padding: 0 1rem; } dl { gap: 0.9rem 2rem; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none; transition: none; } }
+</style>
+</head>
+<body>
+<header><div class="inner">
+  <h1>Finding {{people}} work emails on a fixed budget</h1>
+  <p>Everyone starts with the cheapest source, and only the people still missing move on to a dearer one. Pick a budget to see where the money goes.</p>
+  <fieldset><legend>Budget for the whole list</legend><div class="choices">{{choices}}</div></fieldset>
+</div></header>
+<main class="inner">
+{{runs}}
+</main>
+<footer class="inner">
+  <p>The people, companies, sources and prices are made up. The results come from the real engine, run once for each budget.</p>
+  <p>“Not certain” means the company accepts mail to any address, so a check cannot prove the email is right. The code is on <a href="https://github.com/rudramac28-prog/waterfall-enrich">GitHub</a>.</p>
+</footer>
+</body>
+</html>

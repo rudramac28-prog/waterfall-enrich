@@ -1,9 +1,12 @@
-.env
-*.csv
-!examples/*.csv
 __pycache__/
 *.egg-info/
-.cache/
-*.db
-._*
+build/
+site/
+.env
 .DS_Store
+
+# Your own lists, settings and saved answers stay on your computer.
+*.csv
+!waterfall_enrich/demo.csv
+*.sqlite
+/config.toml

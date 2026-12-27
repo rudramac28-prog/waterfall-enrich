@@ -1,18 +1,21 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "waterfall-enrich"
-version = "0.1.0"
-description = "Cheapest-first contact enrichment (work emails now, mobile numbers next): providers in price order, stop at the first verified hit."
+version = "0.2.0"
+description = "Finds work emails, cheapest source first, inside a hard budget."
 readme = "README.md"
-license = { text = "MIT" }
-requires-python = ">=3.9"
-dependencies = []          # stdlib only
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = []
 
 [project.scripts]
-waterfall-enrich = "waterfall_enrich.cli:main"
+waterfall-enrich = "waterfall_enrich.__main__:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["waterfall_enrich"]
+
+[tool.setuptools.package-data]
+waterfall_enrich = ["template.html", "demo.csv"]

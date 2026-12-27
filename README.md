@@ -1,84 +1,82 @@
 # waterfall-enrich
 
-Cheapest-first **contact enrichment**. Give it a CSV of people; it tries your data providers in price order, **stops at the first verified result** for each person, never spends past your **budget**, and **caches** every answer so a re-run costs nothing. It finds **work emails** today; **mobile numbers** use the same waterfall and are next on the roadmap.
+Finds work emails for a list of people. It asks the cheapest source first, stops at the first verified email, and never makes a call that could take it past your budget.
 
-Most enrichment tools call every provider for every person and bill you for the same email or phone number several times. A waterfall that stops at the first verified hit is usually far cheaper.
-
-```
-first_name,last_name,domain          ->   ...,email,status,source,cost_usd
-Ada,Lovelace,example.com                  ...,ada@example.com,verified,hunter,0.03
-```
-
-## Install
-
-```bash
-pip install -e .          # stdlib only, no dependencies
-```
-
-## Use
-
-```bash
-cp .env.example .env      # add the API keys you have
-set -a; source .env; set +a
-waterfall-enrich people.csv -o enriched.csv --budget 2 --providers pattern,hunter
-```
-
-Input columns: `first_name`, `last_name`, `domain` (optional `linkedin`). Every input column is kept in the output, which adds:
-
-| column | meaning |
-|---|---|
-| `email` | best email found |
-| `status` | `verified`, `guess` (unverified fallback), `not_found`, or `over_budget` |
-| `source` | provider that produced it |
-| `cost_usd` | what this row cost |
+It is plain Python with no packages to install. [See the demo](https://rudramac28-prog.github.io/waterfall-enrich/), which runs on made-up people.
 
 ## How it works
 
-1. Providers are sorted by `cost` (USD per billed call).
-2. For each person, providers run in that order until one returns an email it marks **verified**.
-3. An unverified email (for example the free `pattern` guess) is kept only as a fallback.
-4. Before each paid call the run checks `spent + cost <= budget`; once the budget is reached the remaining people get `over_budget`.
-5. Every answer, including misses, goes into a SQLite cache (`~/.cache/waterfall-enrich/cache.db`), so a re-run never pays twice.
+1. The cheapest source is asked about everyone on the list. Only the people still missing move on to the next one.
+2. Once one email at a company is verified, the same address style is guessed for colleagues. Checking a guess costs far less than buying an answer.
+3. The full price of a call is set aside before it is made. If it does not fit in the budget, it does not happen.
+4. Every answer is saved for 90 days, so running the list again does not pay for it again.
 
-Providers bill either per **call** or per **hit** (`billed_on`). The cost log follows that, so a miss on a per-hit provider is recorded as $0.
+## Why the whole list, one price at a time
 
-## Built-in providers
+My first version finished each person before starting the next. On a tight budget, that spent the money on the hardest names at the top of the list. Going through the whole list at each price level found more:
 
-| name | cost | notes |
+| Budget | One person at a time | Whole list by price |
 |---|---|---|
-| `pattern` | free | `first.last@domain`, unverified. A last-resort guess. |
-| `hunter` | `HUNTER_COST` (default $0.03 per hit) | Hunter.io Email Finder; verified only when Hunter's check says `valid`. Needs `HUNTER_API_KEY`. |
+| $0.05 | 16% | 28% |
+| $0.10 | 24% | 56% |
+| $0.20 | 42% | 71% |
+| $0.30 | 59% | 78% |
+| $0.50 | 83% | 87% |
+| No limit | 90% | 90% |
 
-## Add a provider
+This is the share of people with a verified email, over 150 made-up lists averaging 39 people. The sources, prices and hit rates are simulated, so expect the pattern to carry over, not the exact numbers. Repeat it with `python experiments/order.py`.
+
+## Use it
+
+You need Python 3.12 or newer, and a CSV with `first_name`, `last_name` and `domain` columns.
+
+1. Copy `config.example.toml` to `config.toml`. Keep the sources you use and fill in what you pay for each.
+2. Set the key for each one: `HUNTER_API_KEY`, `PROSPEO_API_KEY` or `FINDYMAIL_API_KEY`.
+3. See the worst-case cost without calling anyone:
+
+   ```
+   python -m waterfall_enrich contacts.csv --dry-run
+   ```
+
+4. Run it with a limit in dollars:
+
+   ```
+   python -m waterfall_enrich contacts.csv --budget 5
+   ```
+
+`results.csv` is your list with four columns added: the email, how sure it is, who found it and what it cost.
+
+To build the demo page yourself, run `python -m waterfall_enrich --demo site`. It needs no keys.
+
+If you would rather have a `waterfall-enrich` command, run `pip install .` in this folder.
+
+## Add a source
+
+Add a class to `waterfall_enrich/providers.py` and list it in `FINDERS`:
 
 ```python
-# src/waterfall_enrich/providers.py
-class MyProvider(Provider):
-    name, cost, billed_on = 'myprovider', 0.01, 'hit'
-    def find(self, person):
-        ...                                  # call the API
-        return Hit(email=email, verified=True) if email else None
+class MyFinder(Provider):
+    name = "My source"
+    charge = "found"  # or "call", if you also pay when nothing is found
 
-PROVIDERS = {p.name: p for p in (PatternGuess, Hunter, MyProvider)}
+    def find(self, contact):
+        status, answer = self._call("GET", f"https://api.example.com/find?domain={contact.domain}", {"X-Key": self._key})
+        return Found(answer["email"]) if answer.get("email") else None
+
+FINDERS = {..., "mysource": MyFinder}
 ```
 
-## Tests
+It then works as `use = "mysource"` in `config.toml`, with its key in `MYSOURCE_API_KEY`.
 
-```bash
-python tests/test_core.py      # or: python -m pytest
-```
+## Good to know
 
-## Roadmap
+- The budget depends on the prices you type in. It cannot see your real bill.
+- When a source does not answer in time, the call is counted as paid, because there is no way to tell. The total may be a little high, but not low.
+- Some companies accept mail to any address, so no check can prove an email there. Those are marked `risky`, not `verified`.
+- A source with a bad key or no credits is switched off for the rest of the run, and the others carry on.
+- If Hunter says a person asked not to be processed, the search for them stops, and their saved answers are erased.
+- The Hunter connection was tested against its live API with its public test key. Prospeo and Findymail are written from their documentation and have not been run with a real key yet.
+- It finds emails only. Mobile numbers are next.
+- You are responsible for having a lawful reason to look people up and contact them.
 
-- **Mobile numbers**: phone providers in the same cheapest-first waterfall, with line-type checks (mobile vs landline)
-- More providers (Prospeo, Findymail, Apollo) and a standalone email verifier step
-- Benchmark on a public sample (hit rate and cost per verified email)
-- MCP server and n8n community node, so agents and workflows can call it
-
-## Responsible use
-
-Use it only for legitimate B2B outreach, within each provider's terms and the privacy laws that apply to you (GDPR, CAN-SPAM, India's DPDP Act). Don't commit API keys or personal data to the repo.
-
-## License
-
-MIT
+Run the tests with `python -m unittest`.
