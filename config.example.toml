@@ -1,9 +1,12 @@
-# Copy this file to config.toml. Keys do not go here: set HUNTER_API_KEY,
-# PROSPEO_API_KEY or FINDYMAIL_API_KEY as environment variables.
+# Copy this file to config.toml and delete the sources you do not use. Keys do not go here:
+# set HUNTER_API_KEY, PROSPEO_API_KEY, FINDYMAIL_API_KEY, LEADMAGIC_API_KEY or TWILIO_API_KEY
+# as environment variables. For Twilio, use your key SID and secret with a colon between them.
 #
-# price is what one email (or one check) costs you, in dollars: the price of your
+# price is what one result (or one check) costs you, in dollars: the price of your
 # plan divided by what it includes. The budget is only as right as these numbers,
 # so nothing runs until you fill them in.
+
+# Work emails
 
 [[finder]]
 use = "hunter"
@@ -20,4 +23,23 @@ price = 0
 # Checks emails that a finder has not verified itself, and guesses based on a colleague's address.
 [verifier]
 use = "hunter" # or "findymail"
+price = 0
+
+# Mobile numbers. Delete everything below if you only want emails.
+
+[[mobile_finder]]
+use = "prospeo"
+price = 0
+
+[[mobile_finder]]
+use = "leadmagic" # needs a LinkedIn link or a work email
+price = 0
+
+[[mobile_finder]]
+use = "findymail" # needs a LinkedIn link, US numbers only
+price = 0
+
+# Tells a mobile from an office landline.
+[mobile_verifier]
+use = "twilio"
 price = 0

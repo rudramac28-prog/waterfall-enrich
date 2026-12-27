@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from waterfall_enrich.engine import Budget, Contact, Waterfall
+from waterfall_enrich.emails import EmailWaterfall
+from waterfall_enrich.engine import Budget, Contact
 from waterfall_enrich.simulate import COMPANIES, sources
 
 LISTS = 150
@@ -34,7 +35,7 @@ def main():
             verified = 0
             for contacts in lists:
                 finders, verifier = sources(contacts)
-                results = Waterfall(finders, verifier, Budget(budget), one_by_one=one_by_one).run(contacts)
+                results = EmailWaterfall(finders, verifier, Budget(budget), one_by_one=one_by_one).run(contacts)
                 verified += sum(r.status == "verified" for r in results)
             shares.append(f"{verified / people:.0%}")
         print(f"{'no limit' if budget == '5' else '$' + budget:<10}{shares[0]:>22}{shares[1]:>22}")

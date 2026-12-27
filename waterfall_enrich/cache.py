@@ -32,7 +32,10 @@ class Cache:
         if source != "opted_out" and self._clock() - row[1] > self._days * DAY:
             return False, None
         value = json.loads(row[0])
-        return True, Found(**value) if isinstance(value, dict) else value
+        if isinstance(value, dict):
+            # Version 0.2 saved the address as "email".
+            value = Found(value.get("value") or value["email"], value["check"])
+        return True, value
 
     def put(self, source, key, value):
         text = json.dumps(vars(value) if isinstance(value, Found) else value)

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>waterfall-enrich, demo run</title>
-<meta name="description" content="See how a cheapest-first email waterfall spends a fixed budget, on made-up data.">
+<meta name="description" content="See how a cheapest-first search for emails and mobile numbers spends a fixed budget, on made-up data.">
 <style>
 /* Hallmark · v2.0.0 · genre: modern-minimal · theme: custom · shape: app screen · signature: stepped bars falling from source to source above the table */
 :root {
@@ -39,7 +39,8 @@ a { color: inherit; text-underline-offset: 0.2em; }
 header { background: var(--slate); color: var(--on-slate); padding: 2rem 0 1.75rem; }
 h1 { font-size: var(--title); line-height: 1.15; font-weight: 600; text-wrap: balance; }
 header p { margin-top: 0.6rem; max-width: 46rem; color: var(--on-slate-quiet); }
-fieldset { margin: 1.5rem 0 0; padding: 0; border: 0; min-width: 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 1.25rem 3rem; margin-top: 1.5rem; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 0.5rem; }
 .choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .choices label { position: relative; cursor: pointer; }
@@ -52,11 +53,14 @@ legend { padding: 0; margin-bottom: 0.5rem; }
 dl { display: flex; flex-wrap: wrap; gap: 1rem 3rem; padding: 1.5rem 0; }
 dt { color: var(--quiet); font-size: var(--small); }
 dd { font-size: var(--figure); font-weight: 600; font-variant-numeric: tabular-nums; }
+dd span { display: block; color: var(--quiet); font-size: var(--small); font-weight: 400; }
 .wide { overflow-x: auto; }
+[data-view="email"] table { min-width: 62rem; }
 .wide:focus-visible, a:focus-visible { outline: 2px solid var(--hit); outline-offset: 2px; }
-table { width: 100%; min-width: 62rem; border-collapse: collapse; }
+table { width: 100%; min-width: 48rem; border-collapse: collapse; }
 th, td { text-align: left; font-weight: 400; padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--rule); }
 thead th { vertical-align: bottom; background: var(--band); font-weight: 600; border-bottom-color: var(--bar); padding-bottom: 0.8rem; }
+thead th:has(.fall) { vertical-align: top; }
 th span { display: block; color: var(--quiet); font-size: var(--small); font-weight: 400; }
 /* The bar's height is how many people were asked. The filled part is how many were verified. */
 .fall { height: 5.5rem; display: flex; align-items: flex-end; margin: 0.4rem 0 0.7rem; }
@@ -68,7 +72,7 @@ td[data-is="verified"] svg { stroke: var(--good); }
 td[data-is="risky"] svg { stroke: var(--unsure); }
 td[data-is="wrong"] svg { stroke: var(--bad); }
 td[data-is="nothing"], td[data-is="budget"], td[data-is="opted_out"], .ending { color: var(--quiet); }
-.email { white-space: nowrap; }
+.answer { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cost { text-align: right; font-variant-numeric: tabular-nums; }
 footer.inner { padding-block: 1.5rem 3rem; color: var(--quiet); font-size: var(--small); }
 footer p { max-width: 52rem; }
@@ -81,16 +85,19 @@ footer p + p { margin-top: 0.6rem; }
 </head>
 <body>
 <header><div class="inner">
-  <h1>Finding {{people}} work emails on a fixed budget</h1>
-  <p>Everyone starts with the cheapest source, and only the people still missing move on to a dearer one. Pick a budget to see where the money goes.</p>
-  <fieldset><legend>Budget for the whole list</legend><div class="choices">{{choices}}</div></fieldset>
+  <h1>Reaching {{people}} people on a fixed budget</h1>
+  <p>Everyone starts with the cheapest source, and only the people still missing move on to a dearer one. Emails go first because they cost far less, and mobiles get what is left.</p>
+  <div class="controls">
+    <fieldset><legend>Budget for the whole list</legend><div class="choices">{{budgets}}</div></fieldset>
+    <fieldset><legend>Show</legend><div class="choices">{{views}}</div></fieldset>
+  </div>
 </div></header>
 <main class="inner">
 {{runs}}
 </main>
 <footer class="inner">
-  <p>The people, companies, sources and prices are made up. The results come from the real engine, run once for each budget.</p>
-  <p>“Not certain” means the company accepts mail to any address, so a check cannot prove the email is right. The code is on <a href="https://github.com/rudramac28-prog/waterfall-enrich">GitHub</a>.</p>
+  <p>The people, companies, sources, prices and phone numbers are made up. The results come from the real engine, run once for each budget.</p>
+  <p>For an email, “not certain” means the company accepts mail to any address, so a check cannot prove it is right. For a mobile, “verified” means the number is a mobile line, not proof of who answers it. The code is on <a href="https://github.com/rudramac28-prog/waterfall-enrich">GitHub</a>.</p>
 </footer>
 </body>
 </html>

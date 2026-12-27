@@ -5,9 +5,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from waterfall_enrich.cache import Cache
-from waterfall_enrich.engine import (
-    Budget, Contact, Found, KnownPattern, OptedOut, ProviderOff, Unanswered, Waterfall, summarize,
-)
+from waterfall_enrich.emails import EmailWaterfall, KnownPattern
+from waterfall_enrich.engine import Budget, Contact, Found, OptedOut, ProviderOff, Unanswered, summarize
 from waterfall_enrich.simulate import COMPANIES, sources
 
 ANA = Contact("Ana", "Ruiz", "acme.example")
@@ -49,7 +48,7 @@ def valid(email):
 
 
 def run(finders, contacts, budget="10", checker=None, **options):
-    waterfall = Waterfall(finders, checker, Budget(budget), **options)
+    waterfall = EmailWaterfall(finders, checker, Budget(budget), **options)
     return waterfall, waterfall.run(contacts)
 
 
@@ -57,7 +56,7 @@ class Order(unittest.TestCase):
     def test_cheapest_is_asked_first_and_a_hit_stops_the_search(self):
         dear, cheap = Finder("Dear", "0.05"), Finder("Cheap", "0.01", {ANA: valid("ana@acme.example")})
         _, [result] = run([dear, cheap], [ANA])
-        self.assertEqual((result.status, result.email, result.source), ("verified", "ana@acme.example", "Cheap"))
+        self.assertEqual((result.status, result.value, result.source), ("verified", "ana@acme.example", "Cheap"))
         self.assertEqual(dear.asked, [])
 
     def test_keep_order_uses_the_order_given(self):
@@ -75,8 +74,8 @@ class Order(unittest.TestCase):
         cheap = Finder("Cheap", "0.01", {ANA: Found("ana@acme.example", "risky"), BEN: Found("ben@acme.example", "risky")})
         dear = Finder("Dear", "0.05", {ANA: valid("ana.ruiz@acme.example")})
         _, [ana, ben] = run([cheap, dear], [ANA, BEN])
-        self.assertEqual((ana.status, ana.email), ("verified", "ana.ruiz@acme.example"))
-        self.assertEqual((ben.status, ben.email), ("risky", "ben@acme.example"))
+        self.assertEqual((ana.status, ana.value), ("verified", "ana.ruiz@acme.example"))
+        self.assertEqual((ben.status, ben.value), ("risky", "ben@acme.example"))
 
 
 class Money(unittest.TestCase):
@@ -95,7 +94,7 @@ class Money(unittest.TestCase):
 
     def test_a_timeout_is_counted_as_paid(self):
         waterfall, [result] = run([Finder("Slow", "0.05", {ANA: Unanswered("no answer")})], [ANA])
-        self.assertEqual((waterfall.budget.spent, result.status), (Decimal("0.05"), "not_found"))
+        self.assertEqual((waterfall.budget.spent, result.status), (Decimal("0.05"), "no_answer"))
 
     def test_budget_refuses_to_settle_for_more_than_it_held(self):
         budget = Budget("1")
@@ -122,7 +121,7 @@ class Patterns(unittest.TestCase):
     def test_a_verified_colleague_makes_the_next_one_cheap(self):
         finder = Finder("Finder", "0.05", {ANA: valid("ana.ruiz@acme.example")})
         waterfall, [_, ben] = run([finder], [ANA, BEN], checker=Checker(answers={"ben.cole@acme.example": "valid"}))
-        self.assertEqual((ben.email, ben.source, finder.asked), ("ben.cole@acme.example", "Known pattern", [ANA]))
+        self.assertEqual((ben.value, ben.source, finder.asked), ("ben.cole@acme.example", "Known pattern", [ANA]))
         self.assertEqual(waterfall.budget.spent, Decimal("0.051"))
 
     def test_a_pattern_found_late_helps_someone_already_missed(self):
@@ -134,14 +133,14 @@ class Patterns(unittest.TestCase):
         finder = Finder("Finder", "0.05", {ANA: valid("ana.ruiz@acme.example")})
         checker = Checker()
         _, [_, ben] = run([finder, Finder("Dear", "0.09")], [ANA, BEN], checker=checker)
-        self.assertEqual((ben.status, ben.email, checker.checked), ("not_found", "", ["ben.cole@acme.example"]))
+        self.assertEqual((ben.status, ben.value, checker.checked), ("not_found", "", ["ben.cole@acme.example"]))
 
     def test_names_become_plain_letters(self):
         patterns = KnownPattern()
         patterns.learn(ANA, "ana.ruiz@acme.example")
         guess = patterns.find(Contact("José", "O'Núñez-Day", "acme.example"))
-        self.assertEqual(guess.email, "jose.onunezday@acme.example")
-        self.assertEqual(patterns.find(Contact("Øyvind", "Strauß", "acme.example")).email, "oyvind.strauss@acme.example")
+        self.assertEqual(guess.value, "jose.onunezday@acme.example")
+        self.assertEqual(patterns.find(Contact("Øyvind", "Strauß", "acme.example")).value, "oyvind.strauss@acme.example")
         self.assertIsNone(patterns.find(Contact("王", "伟", "acme.example")))
 
 
@@ -163,7 +162,7 @@ class Trouble(unittest.TestCase):
         first = Finder("First", "0.01", {ANA: Found("ana@acme.example", "risky")})
         second, third = Finder("Second", "0.02", {ANA: OptedOut()}), Finder("Third", "0.03")
         _, [result] = run([first, second, third], [ANA])
-        self.assertEqual((result.status, result.email, third.asked), ("opted_out", "", []))
+        self.assertEqual((result.status, result.value, third.asked), ("opted_out", "", []))
 
     def test_missing_details_cost_nothing(self):
         finder = Finder("Finder", "0.01")
@@ -180,11 +179,11 @@ class Trouble(unittest.TestCase):
             finder = Finder("Finder", "0.05", {ANA: valid("ana.ruiz@acme.example")})
             _, [_, ben] = run([finder], [ANA, BEN], checker=Checker(answers={"ben.cole@acme.example": trouble}))
             with self.subTest(trouble=trouble):
-                self.assertEqual((ben.status, ben.email), ("not_found", ""))
+                self.assertEqual((ben.status, ben.value), ("not_found", ""))
 
-    def test_nonsense_from_a_source_is_ignored(self):
+    def test_nonsense_from_a_source_is_ignored_but_still_counted_as_paid(self):
         _, [result] = run([Finder("Odd", "0.01", {ANA: valid("=cmd|calc")})], [ANA])
-        self.assertEqual((result.status, result.cost), ("not_found", 0))
+        self.assertEqual((result.status, result.cost), ("not_found", Decimal("0.01")))
 
 
 class Memory(unittest.TestCase):

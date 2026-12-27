@@ -1,20 +1,23 @@
-"""Connections to real email finders, written from each company's public API docs.
+"""Connections to real email and mobile finders, written from each company's public API docs.
 
 * Hunter:    https://hunter.io/api-documentation/v2
 * Prospeo:   https://prospeo.io/api-docs/enrich-person
 * Findymail: https://app.findymail.com/docs/
+* LeadMagic: https://leadmagic.io/docs/api-reference/phone-numbers
+* Twilio:    https://www.twilio.com/docs/lookup/v2-api/line-type-intelligence
 
 Each class turns one company's answers into the few words the engine understands.
 Prices are never built in, because they depend on your plan. Set them in config.toml.
 """
 
+import base64
 import json
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from .engine import Found, OptedOut, ProviderOff, Unanswered
+from .engine import Found, NotEnough, OptedOut, ProviderOff, Unanswered
 
 TIMEOUT = 30
 TRIES = 3
@@ -69,8 +72,8 @@ class Provider:
             if status == 202:
                 return status, {}  # Still checking. Carry on without an answer.
             raise ProviderOff("rate limit reached, try again later")
-        if status in (401, 402):
-            raise ProviderOff("key not accepted" if status == 401 else "no credits left")
+        if status in (401, 402, 403):
+            raise ProviderOff("no credits left" if status == 402 else "key not accepted")
         if status >= 500:
             raise Unanswered(f"server error {status}")
         return status, answer
@@ -110,24 +113,60 @@ class HunterVerifier(_Hunter):
         return {"valid": "valid", "invalid": "wrong", "disposable": "wrong", "accept_all": "risky"}.get(status, "unknown")
 
 
-class ProspeoFinder(Provider):
-    name = "Prospeo"
-    needs_check = False  # We ask for verified emails only.
+class _Prospeo(Provider):
+    needs_check = False  # We ask for verified answers only.
 
-    def find(self, contact):
+    def _enrich(self, contact, **options):
+        known = {
+            "first_name": contact.first, "last_name": contact.last, "company_website": contact.domain,
+            "linkedin_url": contact.linkedin, "email": contact.email,
+        }
         status, answer = self._call("POST", "https://api.prospeo.io/enrich-person", {"X-KEY": self._key}, {
-            "only_verified_email": True,
-            "data": {"first_name": contact.first, "last_name": contact.last, "company_website": contact.domain},
+            **options, "data": {name: value for name, value in known.items() if value},
         })
         code = answer.get("error_code")
         if code in ("INVALID_API_KEY", "INSUFFICIENT_CREDITS"):
             raise ProviderOff("key not accepted" if code == "INVALID_API_KEY" else "no credits left")
         if code == "INTERNAL_ERROR":
             raise Unanswered("server error")
-        email = ((answer.get("person") or {}).get("email")) or {}
-        if status != 200 or not email.get("revealed") or not email.get("email"):
+        return (answer.get("person") or {}) if status == 200 else {}
+
+    @staticmethod
+    def _shown(part, name):
+        """Prospeo masks what you have not paid for, as in +1 415-3**-****."""
+        part = part or {}
+        if not part.get("revealed") or not part.get(name):
             return None
-        return Found(email["email"], "valid" if email.get("status") == "VERIFIED" else "risky")
+        return Found(part[name], "valid" if part.get("status") == "VERIFIED" else "risky")
+
+
+class ProspeoFinder(_Prospeo):
+    name = "Prospeo"
+
+    def find(self, contact):
+        return self._shown(self._enrich(contact, only_verified_email=True).get("email"), "email")
+
+
+class ProspeoMobile(_Prospeo):
+    name = "Prospeo mobile"
+
+    def find(self, contact):
+        return self._shown(self._enrich(contact, only_verified_mobile=True).get("mobile"), "mobile")
+
+
+class LeadMagicMobile(Provider):
+    name = "LeadMagic mobile"
+
+    def find(self, contact):
+        known = {"profile_url": contact.linkedin, "work_email": contact.email}
+        known = {name: value for name, value in known.items() if value}
+        if not known:
+            raise NotEnough
+        _, answer = self._call(
+            "POST", "https://api.leadmagic.io/v1/people/mobile-finder", {"X-API-Key": self._key}, known
+        )
+        # Their docs say the line type is unknown, so this one always needs a line check.
+        return Found(answer["mobile_number"]) if answer.get("mobile_number") else None
 
 
 class _Findymail(Provider):
@@ -159,5 +198,44 @@ class FindymailVerifier(_Findymail):
         return {True: "valid", False: "wrong"}.get(verified, "unknown")
 
 
+class FindymailMobile(_Findymail):
+    name = "Findymail mobile"
+
+    def find(self, contact):
+        if not contact.linkedin:
+            raise NotEnough
+        answer = self._post("search/phone", {"linkedin_url": contact.linkedin})
+        if not answer.get("phone"):
+            return None
+        line = str(answer.get("line_type")).lower()
+        return Found(answer["phone"], {"mobile": "valid", "landline": "wrong"}.get(line, "unchecked"))
+
+
+class TwilioLineCheck(Provider):
+    """Says whether a number is a mobile. It does not say whose it is."""
+
+    name = "Twilio line check"
+    charge = "call"
+
+    def __init__(self, key, *args, **options):
+        if ":" not in key:
+            raise ValueError("TWILIO_API_KEY must be your key SID and secret with a colon between them, like SK123:secret.")
+        super().__init__(key, *args, **options)
+
+    def check(self, number):
+        url = f"https://lookups.twilio.com/v2/PhoneNumbers/{urllib.parse.quote(number)}?Fields=line_type_intelligence"
+        login = base64.b64encode(self._key.encode()).decode()
+        _, answer = self._call("GET", url, {"Authorization": f"Basic {login}"})
+        if answer.get("valid") is False:
+            return "wrong"
+        line = (answer.get("line_type_intelligence") or {}).get("type")
+        if line in (None, "unknown"):
+            return "unknown"
+        # An internet number can ring on a mobile or at a front desk, so it stays uncertain.
+        return {"mobile": "valid", "fixedVoip": "risky", "nonFixedVoip": "risky", "personal": "risky"}.get(line, "wrong")
+
+
 FINDERS = {"hunter": HunterFinder, "prospeo": ProspeoFinder, "findymail": FindymailFinder}
 VERIFIERS = {"hunter": HunterVerifier, "findymail": FindymailVerifier}
+MOBILE_FINDERS = {"prospeo": ProspeoMobile, "leadmagic": LeadMagicMobile, "findymail": FindymailMobile}
+MOBILE_VERIFIERS = {"twilio": TwilioLineCheck}

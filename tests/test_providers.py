@@ -1,13 +1,16 @@
 """Checks each connection against the answers shown in the companies' API docs."""
 
+import base64
 import os
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 
 from waterfall_enrich import providers
-from waterfall_enrich.engine import Contact, Found, OptedOut, ProviderOff, Unanswered
+from waterfall_enrich.engine import Contact, Found, NotEnough, OptedOut, ProviderOff, Unanswered
 
 EVA = Contact("Eva", "Kiegler", "intercom.com")
+LINK = "https://www.linkedin.com/in/example"
 
 
 class Server:
@@ -100,12 +103,73 @@ class Findymail(unittest.TestCase):
                 Server((status, {"error": "Not enough credits"})).connect(providers.FindymailFinder).find(EVA)
 
 
-@unittest.skipUnless(os.environ.get("LIVE"), "set LIVE=1 to call Hunter with its public test key")
+class Mobiles(unittest.TestCase):
+    def test_prospeo_pays_only_for_verified_mobiles(self):
+        shown = {"status": "VERIFIED", "revealed": True, "mobile": "+14155550142"}
+        server = Server((200, {"error": False, "person": {"mobile": shown}}))
+        self.assertEqual(server.connect(providers.ProspeoMobile).find(replace(EVA, linkedin=LINK)), Found("+14155550142", "valid"))
+        body = server.requests[0][3]
+        self.assertEqual((body["only_verified_mobile"], body["data"]["linkedin_url"]), (True, LINK))
+        self.assertNotIn("only_verified_email", body)
+
+    def test_prospeo_masked_or_missing_mobiles_are_not_answers(self):
+        masked = {"status": "VERIFIED", "revealed": False, "mobile": "+1 415-3**-****"}
+        for answer in ((200, {"person": {"mobile": masked}}), (200, {"person": {"mobile": None}}), (400, {"error_code": "NO_MATCH"})):
+            self.assertIsNone(Server(answer).connect(providers.ProspeoMobile).find(EVA))
+
+    def test_leadmagic_uses_what_it_can_and_always_needs_a_line_check(self):
+        server = Server((200, {"mobile_number": "+14155550142", "credits_consumed": 5, "message": "Phone number found."}))
+        finder = server.connect(providers.LeadMagicMobile)
+        self.assertEqual(finder.find(replace(EVA, email="eva@intercom.com")), Found("+14155550142", "unchecked"))
+        _, url, headers, body = server.requests[0]
+        self.assertEqual((url, headers["X-API-Key"]), ("https://api.leadmagic.io/v1/people/mobile-finder", "secret-key"))
+        self.assertEqual(body, {"work_email": "eva@intercom.com"})
+        with self.assertRaises(NotEnough):
+            finder.find(EVA)
+        self.assertIsNone(Server((200, {"mobile_number": None, "credits_consumed": 0})).connect(providers.LeadMagicMobile).find(replace(EVA, linkedin=LINK)))
+        with self.assertRaises(ProviderOff):
+            Server((402, {})).connect(providers.LeadMagicMobile).find(replace(EVA, linkedin=LINK))
+
+    def test_findymail_reads_the_line_type(self):
+        eva = replace(EVA, linkedin=LINK)
+        for line, check in (("Mobile", "valid"), ("Landline", "wrong"), (None, "unchecked"), ("Voip", "unchecked")):
+            server = Server((200, {"phone": "+14155550142", "line_type": line}))
+            self.assertEqual(server.connect(providers.FindymailMobile).find(eva), Found("+14155550142", check))
+        self.assertEqual(server.requests[0][3], {"linkedin_url": LINK})
+        self.assertIsNone(Server((200, {"phone": None, "line_type": None})).connect(providers.FindymailMobile).find(eva))
+        with self.assertRaises(NotEnough):
+            server.connect(providers.FindymailMobile).find(EVA)
+
+    def test_twilio_tells_a_mobile_from_a_landline(self):
+        def check(answer):
+            self.server = Server((200, answer))
+            return providers.TwilioLineCheck("SK1:secret", Decimal("0.008"), send=self.server.send).check("+14155550142")
+
+        for line, word in (("mobile", "valid"), ("landline", "wrong"), ("tollFree", "wrong"), ("nonFixedVoip", "risky"), ("unknown", "unknown"), (None, "unknown")):
+            self.assertEqual(check({"valid": True, "line_type_intelligence": {"type": line}}), word)
+        self.assertEqual(check({"valid": False, "line_type_intelligence": None}), "wrong")
+        self.assertEqual(check({"valid": True, "line_type_intelligence": None}), "unknown")
+        _, url, headers, _ = self.server.requests[0]
+        self.assertEqual(url, "https://lookups.twilio.com/v2/PhoneNumbers/%2B14155550142?Fields=line_type_intelligence")
+        self.assertEqual(base64.b64decode(headers["Authorization"].removeprefix("Basic ")), b"SK1:secret")
+        with self.assertRaises(ValueError):
+            providers.TwilioLineCheck("SK1", Decimal("0.008"))
+
+
+@unittest.skipUnless(os.environ.get("LIVE"), "set LIVE=1 to call the real services")
 class Live(unittest.TestCase):
     def test_hunter_public_test_key(self):
         price = Decimal("0.01")
         found = providers.HunterFinder("test-api-key", price).find(EVA)
         self.assertEqual(found.check, "valid")
-        self.assertEqual(providers.HunterVerifier("test-api-key", price).check(found.email), "valid")
+        self.assertEqual(providers.HunterVerifier("test-api-key", price).check(found.value), "valid")
         with self.assertRaises(ProviderOff):
             providers.HunterFinder("not-a-real-key", price).find(EVA)
+
+    def test_mobile_services_refuse_a_made_up_key_the_way_we_expect(self):
+        someone, price = Contact("", "", "", LINK), Decimal("0.01")
+        for kind in (providers.ProspeoMobile, providers.LeadMagicMobile, providers.FindymailMobile):
+            with self.subTest(kind=kind.name), self.assertRaisesRegex(ProviderOff, "key not accepted"):
+                kind("not-a-real-key", price).find(someone)
+        with self.assertRaisesRegex(ProviderOff, "key not accepted"):
+            providers.TwilioLineCheck("not-a-real:key", price).check("+15005550006")
